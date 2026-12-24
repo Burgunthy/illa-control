@@ -1,0 +1,59 @@
+# RL pipeline — SO-101 towel fold on one 16 GB machine (scripts/rl_pipeline.py).
+#
+# Every key is a flag of scripts/rl_pipeline.py (`--key value`, underscores); anything given on the command line
+# overrides this file. Layout follows lehome_solution configs/rl_pipeline_sim.yaml; the values are RoboEvalSolution's
+# (scripts/rl_loop.py trainer.yaml / collector.yaml, flywheel.DataRefreshConfig) where the two differ, scaled from
+# 8x B300 + one 24-core collector to what runs here.
+#
+# These are starting values, not a tuned recipe: no training round has been run with them yet (docs/limits.md).
+
+config_name: pi05_towel
+name: towel_rl
+
+# Warm-up: the first training round, BC on the scripted demos (100 episodes), before the first collection.
+warmup_steps: 2000
+
+# RL cycle: collect -> recover -> scripted round -> advantages -> train, this many times.
+num_iterations: 20
+steps_per_iteration: 1000        # also the LeHome share-decay period (rollout_decay applies per this many steps)
+batch_size: 96                   # RoboEval's H200 batch; change with peak_lr (LR x sqrt(batch / 96))
+peak_lr: 0.0                     # 0 = the config's 2.5e-5 (for batch 96)
+num_workers: 12
+
+# Rollout collection: one Newton simulator next to the policy server.
+episodes_per_scenario: 25        # per collect, x 4 scenarios
+scenario: all
+seed_base: 1000000               # collect k draws seeds seed_base + 1000 k + i
+
+# Scripted round before each collection is trained on (0 = off): full-reward successes at advantage 1.0.
+scripted_episodes: 5             # per scenario; poses no heading mode folds are skipped
+
+# Recovery: the previous collect's failures branched, only complete continuations kept.
+recover: true
+recover_stages: drop,perturb,reverse,peak,back2s
+
+# Data mix (RoboEval flywheel): sampling mass = frames x share.
+demo_weight: 0.5                 # the scripted demos' share relative to a fresh collect
+demo_advantage: -1.0             # demos as a low-advantage behaviour the classifier-free guidance steers away from
+rollout_decay: 0.8               # a collect's share x this per steps_per_iteration training steps since it joined
+pool_window: 6                   # newest N collects in training
+recovery_window: 6
+scripted_window: 8
+
+# Advantages (scripts/compute_advantages.py).
+adv_lam: 0.95                    # GAE lambda (~1 s at 30 Hz: local credit)
+tp_weight: 3.0                   # task-progression weight x this (complete folds rank above stage-skipping ones)
+pos_threshold: 0.2               # sd above the task average below which a frame gets the neutral advantage token
+completion_weight: 0.3           # completion shaping reward
+
+# Online inference tuning: every rollout's inference settings are a Thompson draw for its scenario
+# (illa_control/tuning.py; 14 server-side + 4 rollout-side parameters).
+param_search: true
+
+# Serving: JAX gets this share of the card, the Newton simulator the rest.
+port: 8765
+serve_mem_fraction: 0.55
+max_candidates: 4                # flow samples per request (requests pick k <= this by the Q head)
+server_timeout_s: 1800
+
+wandb_enabled: false

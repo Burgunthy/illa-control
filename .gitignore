@@ -7,14 +7,20 @@ dist/
 .pytest_cache/
 .ruff_cache/
 .venv
+.uv-cache/
 
-# data, checkpoints, logs
-data/
-logs/
-artifacts/
-wandb/
+# local-only third-party source (openpi export + patches, made by setup.sh; never committed)
+/third_party/
+
+# data, checkpoints, logs -- top-level only: src/illa_control/data/ is a Python package
+/data/
+/logs/
+/artifacts/
+/wandb/
 *.log
-checkpoints/
+/checkpoints/
+/outputs/
+/runs/
 
 # editors, OS, agent state
 .vscode/
@@ -22,4 +28,4 @@ checkpoints/
 .DS_Store
 .claude/
 .omx/
-tmp/
+/tmp/

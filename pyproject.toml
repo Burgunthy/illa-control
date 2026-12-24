@@ -3,8 +3,73 @@ name = "illa-control"
 version = "0.1.0"
 description = "Illia-method (off-policy RL + online inference tuning on pi0.5) adapted for SO-101 towel folding"
 readme = "README.md"
-requires-python = ">=3.11"
-dependencies = []
+# RoboEvalSolution's stack: Python 3.12, JAX (CUDA 13 plugin, driver >= 580), lerobot 0.6.x.
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # openpi @ c23745b, exported + patched by setup.sh into third_party/openpi (never edited in ../third_party)
+    "openpi",
+    "jax[cuda13]>=0.12.0",
+    "flax>=0.12.10",
+    "numpy>=2.0",
+    "torch>=2.14",
+    "torchcodec",
+    "torchvision",
+    "av>=15,<16",  # lerobot 0.6 supports av 15 only (uses av.option, removed in 16)
+    "tyro>=0.9.12",
+    "pydantic>=2.10.3",
+    "opencv-python>=4.10.0",
+    "joblib>=1.4.2",
+    "matplotlib>=3.10.0",
+    "scipy>=1.14.1",
+    "pandas>=2.2.3",
+    "pyarrow>=18.1.0",
+    "numpydantic>=1.7.0",
+    "einops>=0.8.0",
+    "etils>=1.10.0",
+    "websockets>=14.1",
+    "orbax-checkpoint>=0.12.8",
+    "tqdm-loggable>=0.2",
+    "lerobot>=0.4.3",
+    "wandb>=0.18.0",
+    "gpustat>=1.1.1",
+    "huggingface-hub>=0.20.0",
+    "datasets",
+    "chex>=0.1.92",
+    "pytest>=8.0",
+    # illa-control additions
+    "pyyaml>=6.0",  # configs/rl_pipeline_towel.yaml
+    "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ipykernel>=6.29.5",
+    "jupyter>=1.1.1",
+    "pre-commit>=4.0.1",
+    "ruff>=0.8.6",
+]
+
+[tool.uv]
+# Same overrides as RoboEvalSolution/pyproject.toml: the latest JAX / Flax / Orbax / torch stack (they replace
+# openpi's exact pins), CUDA 13 wheels (driver 580, CUDA 13.0). uv.lock is the reference's lock re-resolved for
+# this project: all 274 shared packages have identical versions (checked against RoboEvalSolution/uv.lock).
+override-dependencies = [
+    "lerobot>=0.4.3", "rerun-sdk>=0.22,<0.24",
+    "jax[cuda13]>=0.12.0", "jaxlib>=0.12.0", "flax>=0.12.10", "orbax-checkpoint>=0.12.8", "chex>=0.1.92",
+    "jaxtyping>=0.3", "numpy>=2.0", "torch>=2.14", "torchvision>=0.29.1", "transformers>=5",
+]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+openpi = { path = "third_party/openpi", editable = true }
+torch = { index = "pytorch-cu130" }
+torchcodec = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }
 
 [build-system]
 requires = ["hatchling"]
@@ -12,3 +77,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/illa_control"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "gpu: tests that need a GPU and the JAX model stack",
+    "sim: tests that need the Newton simulator (in-hand venv)",
+]

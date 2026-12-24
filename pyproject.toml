@@ -1,0 +1,14 @@
+[project]
+name = "illa-control"
+version = "0.1.0"
+description = "Illia-method (off-policy RL + online inference tuning on pi0.5) adapted for SO-101 towel folding"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/illa_control"]

@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+*.egg-info
+.pytest_cache/
+.ruff_cache/
+.venv
+
+# data, checkpoints, logs
+data/
+logs/
+artifacts/
+wandb/
+*.log
+checkpoints/
+
+# editors, OS, agent state
+.vscode/
+.idea/
+.DS_Store
+.claude/
+.omx/
+tmp/

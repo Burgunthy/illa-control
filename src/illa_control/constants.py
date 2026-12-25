@@ -19,6 +19,11 @@ ACTION_DIM = 12  # absolute joint position targets [rad], same order
 GRIPPER_DIMS = (5, 11)
 ARM_DIMS = tuple(d for d in range(ACTION_DIM) if d not in GRIPPER_DIMS)
 ACTION_HORIZON = 30  # 1.0 s at 30 fps (lehome_solution pi_modified_bc_rl)
+# State dims the model treats as "velocities" (PiModified state_velocity_dims: a second continuous state token, and
+# the group the training-time velocity dropout hides). The joint state has none, and "none" ((12, 12)) makes the
+# model build an empty Linear that orbax cannot write to a checkpoint: so one dim (the right gripper) sits in the
+# group. Every dim keeps its 256-bin token; the dropout (p = 0.3) is off at inference. Decided 2026-12-25.
+STATE_VELOCITY_DIMS = (11, 12)
 
 FPS = 30  # dataset and policy control rate
 SIM_FPS = 60  # the Newton sim steps at 60 Hz: one policy action is held for SIM_FPS // FPS sim steps

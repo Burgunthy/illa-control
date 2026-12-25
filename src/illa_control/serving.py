@@ -31,7 +31,7 @@ VALUE_KEYS = ("success_pred", "completion_pred", "stage_pred", "togo_pred", "wm_
 
 def _obs(req: dict, image_keys=C.IMAGE_KEYS) -> dict:
     """A request -> the TowelInputs layout (what training's RepackTransform produces)."""
-    cam_to_key = dict(C.CAMERA_MAP)
+    cam_to_key = {cam: key for key, cam in C.CAMERA_MAP}  # requests carry camera names (sim/protocol.py)
     obs = {"observation/state": np.asarray(req["state"], np.float32), "task_id": np.int32(req.get("task_id", 0)),
            "episode_step": np.float32(req.get("episode_step", 0))}
     for cam, img in (req.get("images") or {}).items():
@@ -48,11 +48,13 @@ class ServedPolicy:
 
     def __init__(self, policy, *, defaults: dict | None = None, max_candidates: int = 4, rank_coef=None,
                  policy_id: str = "", config_name: str = ""):
+        from illa_control import tuning
         from illa_control.policies import towel_policy as tp
 
         self._tp = tp
         self.policy, self.max_candidates, self.rank_coef = policy, max(1, int(max_candidates)), rank_coef
-        self.defaults = {**tp.REQUIRED_DEFAULTS, **{k: v for k, v in (defaults or {}).items() if v is not None}}
+        # the settings every request must carry (illa_control.tuning), then the server's defaults
+        self.defaults = {**tuning.REQUIRED_DEFAULTS, **{k: v for k, v in (defaults or {}).items() if v is not None}}
         self.policy_id, self.config_name = policy_id, config_name
 
     def metadata(self) -> dict:

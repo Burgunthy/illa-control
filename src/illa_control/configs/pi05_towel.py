@@ -7,7 +7,8 @@ correlated flow noise, FAST auxiliary loss), AdamWWithAuxDecay, CosineDecayWithC
 multipliers, EMA, the checkpointing and the in-process data refresh of the RL loop.
 
 Changed for this task:
-  model        action_dim 14 -> 12, state_dim 30 -> 12 (no velocities), 3 cameras, time input over the 10 s budget
+  model        action_dim 14 -> 12, state_dim 30 -> 12 (one dim in the velocity group, none are velocities), 3
+               cameras, time input over the 10 s budget
   data         TowelDataConfig over the towel stores (one task family, scenarios as variations)
   weight loader  the pi0.5 base checkpoint, local copy or the public GCS bucket
   paths, names   assets / checkpoints under this repo's outputs/
@@ -47,7 +48,7 @@ def towel_model_config():
         image_keys=C.IMAGE_KEYS,
         image_resolution=C.MODEL_IMAGE_RESOLUTION,
         state_dim=C.STATE_DIM,
-        state_velocity_dims=(C.STATE_DIM, C.STATE_DIM),  # no velocities in the state
+        state_velocity_dims=C.STATE_VELOCITY_DIMS,  # see constants: one dim in the group, so no empty Linear
         aux_time_max_steps=float(C.BUDGET_STEPS),  # elapsed-time input of the value / Q heads: 10 s at 30 Hz
     )
 

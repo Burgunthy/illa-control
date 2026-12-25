@@ -8,8 +8,9 @@ SO-101 양팔 수건 반 접기에 그대로 접목한다. SO-101 / LeRobot 관�
 - **데이터**: `../antigravity-robotics/data/fold_towel_scripted_v1` (LeRobot v3, 100에피, 12D state/action, 3카메라 480×640)
 - **시뮬**: `../antigravity-robotics/gen_towel_dataset.py` (Newton 양팔 수건 반접기, in-hand venv로 구동)
 - **레퍼런스**: `../third_party/{RoboEvalSolution,lehome_solution}` — import / subclass만, 수정 금지
-- **상태 (2026-12-25)**: 세팅·추론·롤아웃 파이프라인까지 로컬 검증 완료. **학습은 아직 한 스텝도 돌리지 않음**
-  (16GB 카드에 full fine-tuning 불가 — [`docs/limits.md`](docs/limits.md)).
+- **상태 (2026-12-25)**: 세팅·추론·롤아웃 파이프라인 + **LoRA weight-update 스텝까지 로컬 검증 완료** (16GB 카드:
+  피크 11.8 GB, 7.0 s/step). full fine-tuning과 "VLM LoRA + expert full FT"는 16GB에 안 들어감 — [`docs/limits.md`](docs/limits.md).
+  실제 학습 런(수천 스텝)은 아직 없음.
 
 ## 구조
 
@@ -27,6 +28,7 @@ illa-control/
 │   ├── towel_score.py            # 수건 점수 → 보상·value 타깃·baseline·GAE (score_reward의 수건판)
 │   ├── tuning.py                 # 추론 파라미터 공간 18개 + Thompson sampling (ParamSearch 재사용)
 │   ├── serving.py                # 정책 서버 (요청→응답, 후보 랭킹, 스텁)
+│   ├── training/lora_train.py     # 16GB LoRA 학습 스텝 (openpi LoRA + optax.MultiSteps, 어댑터 병합 export)
 │   ├── sim/                      # 시뮬 venv 쪽: 프로토콜·메트릭(단계/slip)·env·롤아웃 워커·리커버리
 │   └── rl/                       # advantage 재계산, 파이프라인 오케스트레이터
 ├── scripts/
@@ -39,7 +41,11 @@ illa-control/
 │   ├── recovery_collect.py       # 실패 에피소드 분기 리커버리 (시뮬 venv)
 │   ├── compute_advantages.py     # 롤아웃 풀 advantage 재계산
 │   ├── rl_pipeline.py            # BC 웜업 → collect → recover → scripted → advantages → train
-│   └── smoke_inference.py        # π0.5 base → 수건 모델 → GPU 추론 스모크
+│   ├── smoke_inference.py        # π0.5 base → 수건 모델 → GPU 추론 스모크
+│   ├── train_lora_smoke.py       # N스텝 LoRA 학습 스모크 (GPU 학습 → CPU 병합 export, 두 프로세스)
+│   └── check_policy_server.py    # 떠 있는 정책 서버에 데이터셋 프레임 질의
+├── tests/
+│   └── test_lora_train.py        # LoRA 스텝의 toy 검증 (누적=전체 배치, 병합식, trainable 필터)
 └── docs/                         # method-mapping.md, limits.md
 ```
 
@@ -77,7 +83,12 @@ PYGLET_HEADLESS=1 /media/jth/p31/projects/in-hand/isaac-newton/.venv/bin/python 
 PYGLET_HEADLESS=1 <시뮬 venv python> scripts/run_eval.py --server none --out runs/scripted_x --scripted --episodes 5
 
 # 6. RL 루프 (계획 확인 후 실행)
-.venv/bin/python scripts/rl_pipeline.py --config configs/rl_pipeline_towel.yaml --dry-run
+.venv/bin/python scripts/train_bc.py --dry-run 2>/dev/null; .venv/bin/python scripts/rl_pipeline.py --config configs/rl_pipeline_towel.yaml --dry-run
+
+# 7. LoRA 학습 스모크 — 16GB에 들어감 (피크 11.8 GB, 7.0 s/step). 학습(GPU) → export(CPU) 두 프로세스.
+XLA_PYTHON_CLIENT_PREALLOCATE=false .venv/bin/python scripts/train_lora_smoke.py --steps 20
+XLA_PYTHON_CLIENT_PREALLOCATE=false .venv/bin/python scripts/serve_policy.py --checkpoint-dir runs/lora_smoke/<run>/export_merged --port 8765
+.venv/bin/python -m pytest -q tests            # LoRA 스텝 단위 테스트 (CPU)
 ```
 
 통합 테스트(모델 없이 시뮬 쪽 전 구간): `serve_policy.py --stub replay`가 demo 0번 에피소드의 관절 타깃을 재생하고,
@@ -98,6 +109,8 @@ PYGLET_HEADLESS=1 <시뮬 venv python> scripts/run_eval.py --server none --out r
 | 스크립트 라운드 | 시나리오별 2에피: 성공 5 / skipped 3 / 에러 0 → 점수 기준값 실측 |
 | advantage | 실제 기록 store에서 증분의 합 = 13개 메트릭 정확 일치; advantage·togo_td 기록 |
 | 리커버리 | 5분기 0에러: drop·peak·back2s 성공 저장(3), perturb·reverse는 budget 실패로 미저장 |
+| **LoRA 학습 스텝** | VLM+Expert LoRA + 신규 모듈 trainable 70.66M, micro-batch 2×8: 피크 **11.78 GB** (JAX in-use 9.27 GB), **7.0 s/step**, 20스텝 유한, 세 그룹 모두 grad non-zero |
+| LoRA 체크포인트 | 저장 13초 → CPU 병합 export 48초 → 기존 `serve_policy.py`로 로드·추론 OK (액션 [30,12] 유한) |
 
-**안 된 것**: 학습 스텝(16GB 불가), 학습된 정책의 롤아웃, 실제 롤아웃 위의 advantage·튜닝, 단위 테스트 묶음,
-retry/track 리커버리, 충돌 메트릭 — 근거와 이유는 [`docs/limits.md`](docs/limits.md).
+**안 된 것**: 실제 학습 런, 학습된 정책의 롤아웃, 실제 롤아웃 위의 advantage·튜닝, LoRA용 LR 결정,
+full fine-tuning과 "VLM LoRA + expert full FT"(16GB 불가), retry/track 리커버리, 충돌 메트릭 — [`docs/limits.md`](docs/limits.md).
